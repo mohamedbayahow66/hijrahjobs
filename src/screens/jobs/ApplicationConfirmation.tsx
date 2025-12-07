@@ -9,7 +9,7 @@
  */
 
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import { getApplicationById } from '../../lib/auth';
 import { dummyJobs } from '../../data/dummyJobs';
 
@@ -33,7 +33,6 @@ interface ApplicationData {
 }
 
 export default function ApplicationConfirmation() {
-  const navigate = useNavigate();
   const { applicationId } = useParams<{ applicationId: string }>();
   const [loading, setLoading] = useState(true);
   const [application, setApplication] = useState<ApplicationData | null>(null);

@@ -34,7 +34,6 @@ export default function EmployerApplicantProfile() {
   const [profile, setProfile] = useState<ApplicantProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [downloadingResume, setDownloadingResume] = useState(false);
-  const [authorized, setAuthorized] = useState(false);
 
   useEffect(() => {
     const loadProfile = async () => {

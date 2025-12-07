@@ -10,7 +10,7 @@
  * - Clear CTA button
  */
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { signIn, getUserProfile } from '../lib/auth';
 
