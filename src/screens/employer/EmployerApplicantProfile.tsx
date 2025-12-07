@@ -119,8 +119,6 @@ export default function EmployerApplicantProfile() {
           return;
         }
 
-        setAuthorized(true);
-
         // Fetch job seeker profile
         const { data: jobSeeker, error: seekerError } = await supabase
           .from('job_seekers')
