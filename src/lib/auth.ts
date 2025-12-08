@@ -62,6 +62,30 @@ export async function signUp(data: SignupData) {
     if (employerError) throw employerError;
   }
   
+  // Send welcome email via Edge Function (non-blocking)
+  // User is already created, so email failure won't affect signup
+  try {
+    const { error: emailError } = await supabase.functions.invoke('send-welcome-email', {
+      body: { 
+        userId: authData.user.id,
+        email: email,
+        fullName: fullName,
+        role: role
+      }
+    });
+    
+    if (emailError) {
+      // Log error but don't throw - user was successfully created
+      console.error('Failed to send welcome email:', emailError);
+    } else {
+      console.log('Welcome email sent successfully');
+    }
+  } catch (emailErr) {
+    // Catch any unexpected errors in email sending
+    console.error('Error calling welcome email function:', emailErr);
+    // Don't throw - user was successfully created
+  }
+  
   return authData;
 }
 
@@ -402,7 +426,7 @@ export async function quickApply(jobId: string): Promise<any> {
   if (error) throw error;
   if (!application) throw new Error('Failed to create application');
   
-  // Send confirmation email via Edge Function (non-blocking)
+  // Send confirmation email to job seeker via Edge Function (non-blocking)
   // Application is already created, so email failure won't affect the application
   try {
     const { error: emailError } = await supabase.functions.invoke('send-application-email', {
@@ -419,6 +443,24 @@ export async function quickApply(jobId: string): Promise<any> {
   } catch (emailErr) {
     // Catch any unexpected errors in email sending
     console.error('Error calling email function:', emailErr);
+    // Don't throw - application was successfully created
+  }
+  
+  // Send notification email to employer via Edge Function (non-blocking)
+  try {
+    const { error: notificationError } = await supabase.functions.invoke('send-employer-notification', {
+      body: { applicationId: application.id }
+    });
+    
+    if (notificationError) {
+      // Log error but don't throw - application was successfully created
+      console.error('Failed to send employer notification:', notificationError);
+    } else {
+      console.log('Employer notification sent successfully');
+    }
+  } catch (notificationErr) {
+    // Catch any unexpected errors in notification sending
+    console.error('Error calling employer notification function:', notificationErr);
     // Don't throw - application was successfully created
   }
   
