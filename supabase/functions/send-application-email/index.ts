@@ -1,10 +1,10 @@
 // Supabase Edge Function: Send Application Confirmation Email
-// This function sends a "Thanks for applying" email to job seekers when they submit an application
+// This function sends a "Thanks for applying" email using Loops
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const SENDGRID_API_URL = "https://api.sendgrid.com/v3/mail/send";
+const LOOPS_API_URL = "https://app.loops.so/api/v1/transactional";
 
 interface EmailData {
   applicationId: string;
@@ -68,14 +68,12 @@ serve(async (req) => {
 
     console.log(`Processing email for application ID: ${applicationId}`);
 
-    // Initialize Supabase client with service role key
-    // These are automatically available in Supabase Edge Functions
+    // Initialize Supabase client
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? Deno.env.get("SUPABASE_PROJECT_URL");
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY");
 
     if (!supabaseUrl || !supabaseServiceKey) {
       console.error("Missing Supabase environment variables");
-      console.error("Available env vars:", Object.keys(Deno.env.toObject()));
       return new Response(
         JSON.stringify({ error: "Server configuration error" }),
         {
@@ -87,7 +85,7 @@ serve(async (req) => {
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Fetch application data with all necessary joins
+    // Fetch application data
     const { data: application, error: fetchError } = await supabase
       .from("applications")
       .select(`
@@ -116,9 +114,9 @@ serve(async (req) => {
       );
     }
 
-    // Check idempotency: if email already sent, skip
+    // Check idempotency
     if (application.confirmation_email_sent_at) {
-      console.log(`Email already sent for application ${applicationId} at ${application.confirmation_email_sent_at}`);
+      console.log(`Email already sent for application ${applicationId}`);
       return new Response(
         JSON.stringify({ 
           ok: true, 
@@ -137,7 +135,7 @@ serve(async (req) => {
 
     const appData = application as unknown as ApplicationData;
 
-    // Get applicant email from profiles table
+    // Get applicant email
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("email")
@@ -155,7 +153,7 @@ serve(async (req) => {
       );
     }
 
-    // Get company name from employers table
+    // Get company name
     const { data: employer, error: employerError } = await supabase
       .from("employers")
       .select("company_name")
@@ -178,13 +176,14 @@ serve(async (req) => {
     const applicantEmail = profile.email;
     const jobTitle = appData.jobs.title;
     const companyName = employer.company_name;
+    const firstName = applicantName.split(" ")[0] || applicantName;
 
-    // Get SendGrid API key and from email from environment
-    const sendgridApiKey = Deno.env.get("SENDGRID_API_KEY");
-    const fromEmail = Deno.env.get("FROM_EMAIL");
+    // Get Loops API key and from email
+    const loopsApiKey = Deno.env.get("LOOPS_API_KEY");
+    const fromEmail = Deno.env.get("FROM_EMAIL") || "[email protected]";
 
-    if (!sendgridApiKey || !fromEmail) {
-      console.error("Missing SendGrid configuration");
+    if (!loopsApiKey) {
+      console.error("Missing Loops API key");
       return new Response(
         JSON.stringify({ error: "Email service not configured" }),
         {
@@ -195,42 +194,39 @@ serve(async (req) => {
     }
 
     // Prepare email content
-    const firstName = applicantName.split(" ")[0] || applicantName;
     const subject = `Thanks for applying — ${jobTitle}`;
+    const htmlBody = `
+      <p>Hi ${firstName},</p>
+      <p>Thank you for applying for <strong>${jobTitle}</strong> at <strong>${companyName}</strong>. We've received your application and the employer will contact you shortly.</p>
+      <p>— HijrahJobs</p>
+    `;
     const textBody = `Hi ${firstName},\n\nThank you for applying for ${jobTitle} at ${companyName}. We've received your application and the employer will contact you shortly.\n\n— HijrahJobs`;
-    const htmlBody = `<p>Hi ${firstName},</p><p>Thank you for applying for <strong>${jobTitle}</strong> at <strong>${companyName}</strong>. We've received your application and the employer will contact you shortly.</p><p>— HijrahJobs</p>`;
 
-    // Send email via SendGrid API
-    const sendgridResponse = await fetch(SENDGRID_API_URL, {
+    // Send email via Loops API
+    const loopsResponse = await fetch(LOOPS_API_URL, {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${sendgridApiKey}`,
+        "Authorization": `Bearer ${loopsApiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        personalizations: [
-          {
-            to: [{ email: applicantEmail }],
-          },
-        ],
-        from: { email: fromEmail },
+        transactionalId: "application-confirmation",
+        email: applicantEmail,
+        dataVariables: {
+          firstName: firstName,
+          jobTitle: jobTitle,
+          companyName: companyName,
+        },
         subject: subject,
-        content: [
-          {
-            type: "text/plain",
-            value: textBody,
-          },
-          {
-            type: "text/html",
-            value: htmlBody,
-          },
-        ],
+        htmlBody: htmlBody,
+        textBody: textBody,
+        from: fromEmail,
       }),
     });
 
-    if (!sendgridResponse.ok) {
-      const errorText = await sendgridResponse.text();
-      console.error("SendGrid API error:", sendgridResponse.status, errorText);
+    if (!loopsResponse.ok) {
+      const errorText = await loopsResponse.text();
+      console.error("Loops API error:", loopsResponse.status, errorText);
       return new Response(
         JSON.stringify({ 
           error: "Failed to send email",
@@ -243,7 +239,7 @@ serve(async (req) => {
       );
     }
 
-    // Update application to mark email as sent (idempotency)
+    // Update application to mark email as sent
     const { error: updateError } = await supabase
       .from("applications")
       .update({ confirmation_email_sent_at: new Date().toISOString() })
@@ -251,8 +247,6 @@ serve(async (req) => {
 
     if (updateError) {
       console.error("Error updating application:", updateError);
-      // Email was sent but we couldn't update the record - log for manual review
-      // Still return success since email was sent
     }
 
     console.log(`Email sent successfully to ${applicantEmail} for application ${applicationId}`);
@@ -284,4 +278,3 @@ serve(async (req) => {
     );
   }
 });
-
